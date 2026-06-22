@@ -83,9 +83,30 @@ function getPrevClassWeeks(assignments, targetWeek, count = 2) {
   return result; // [P1, P2] P1이 가장 최근 수업 주
 }
 
+// 특정 교사가 2주 연속 배정된 횟수를 이력에서 계산
+// (휴강 없이 바로 연이은 실제 수업 주 기준)
+function getConsecutiveCount(name, assignments, field) {
+  const myWeeks = Object.entries(assignments)
+    .filter(([, d]) => !d.noClass && Array.isArray(d[field]) && d[field].includes(name))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([w]) => w);
+
+  let count = 0;
+  for (let i = 1; i < myWeeks.length; i++) {
+    const prev = myWeeks[i - 1];
+    const cur = myWeeks[i];
+    // 두 주 사이에 다른 수업 주가 없으면 연속으로 인정
+    const classWeekBetween = Object.entries(assignments).some(
+      ([w, d]) => w > prev && w < cur && !d.noClass
+    );
+    if (!classWeekBetween) count++;
+  }
+  return count;
+}
+
 // 규칙 (휴강 주 제외 기준):
 //   1순위 - 직전 수업 주(P1) 미배정
-//   2순위 - P1 배정됐으나 P1·P2 연속 아님
+//   2순위 - P1 배정됐으나 P1·P2 연속 아님 → consec 횟수 적은 순 우선
 //   3순위 - P1·P2 모두 배정 (실질적 2연속)
 function getTeacherInfo(list, assignments, targetWeek, field) {
   const [p1, p2] = getPrevClassWeeks(assignments, targetWeek, 2);
@@ -95,15 +116,17 @@ function getTeacherInfo(list, assignments, targetWeek, field) {
   return list.map((name) => {
     const consecutive = p1 && p2 && inP1.has(name) && inP2.has(name);
     const tier = consecutive ? 3 : !inP1.has(name) ? 1 : 2;
-    return { name, tier };
+    const consec = getConsecutiveCount(name, assignments, field);
+    return { name, tier, consec };
   });
 }
 
 function suggestTeachers(list, assignments, targetWeek, count, field) {
   const infos = getTeacherInfo(list, assignments, targetWeek, field);
+  const tier2 = infos.filter((t) => t.tier === 2).sort((a, b) => a.consec - b.consec);
   return [
     ...infos.filter((t) => t.tier === 1),
-    ...infos.filter((t) => t.tier === 2),
+    ...tier2,
     ...infos.filter((t) => t.tier === 3),
   ]
     .slice(0, count)
@@ -579,7 +602,7 @@ function TeacherPicker({ title, infos, selected, onToggle, color }) {
     <div>
       <p className="text-xs font-medium text-slate-600 mb-2">{title}</p>
       <div className="flex flex-wrap gap-2">
-        {infos.map(({ name, tier }) => {
+        {infos.map(({ name, tier, consec }) => {
           const isSelected = selected.includes(name);
           let cls;
           if (isSelected) {
@@ -592,7 +615,10 @@ function TeacherPicker({ title, infos, selected, onToggle, color }) {
             cls = "border-stone-300 text-slate-600 hover:bg-stone-50";
           }
 
-          const tierLabel = tier === 1 ? "1순위" : tier === 2 ? "2순위" : "3순위";
+          const tierLabel =
+            tier === 1 ? "1순위" :
+            tier === 2 ? `2순위 · ${consec}회` :
+            "3순위";
           const labelCls = isSelected
             ? "text-white/70"
             : tier === 1
