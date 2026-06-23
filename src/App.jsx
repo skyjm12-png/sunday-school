@@ -95,7 +95,6 @@ function getConsecutiveCount(name, assignments, field) {
   for (let i = 1; i < myWeeks.length; i++) {
     const prev = myWeeks[i - 1];
     const cur = myWeeks[i];
-    // 두 주 사이에 다른 수업 주가 없으면 연속으로 인정
     const classWeekBetween = Object.entries(assignments).some(
       ([w, d]) => w > prev && w < cur && !d.noClass
     );
@@ -104,33 +103,79 @@ function getConsecutiveCount(name, assignments, field) {
   return count;
 }
 
+// 가장 최근에 배정된 주를 반환 (없으면 null)
+function getLastAssignedWeek(name, assignments, field) {
+  const weeks = Object.entries(assignments)
+    .filter(([, d]) => !d.noClass && Array.isArray(d[field]) && d[field].includes(name))
+    .map(([w]) => w)
+    .sort();
+  return weeks.length > 0 ? weeks[weeks.length - 1] : null;
+}
+
 // 규칙 (휴강 주 제외 기준):
-//   1순위 - 직전 수업 주(P1) 미배정
+//   1순위 - P1 미배정 / 부교사는 마지막 배정이 오래된 순 우선
 //   2순위 - P1 배정됐으나 P1·P2 연속 아님 → consec 횟수 적은 순 우선
 //   3순위 - P1·P2 모두 배정 (실질적 2연속)
 function getTeacherInfo(list, assignments, targetWeek, field) {
   const [p1, p2] = getPrevClassWeeks(assignments, targetWeek, 2);
   const inP1 = new Set(p1 ? (assignments[p1]?.[field] ?? []) : []);
   const inP2 = new Set(p2 ? (assignments[p2]?.[field] ?? []) : []);
+  const targetDate = new Date(targetWeek + "T00:00:00");
 
-  return list.map((name) => {
+  return list.map((name, idx) => {
     const consecutive = p1 && p2 && inP1.has(name) && inP2.has(name);
     const tier = consecutive ? 3 : !inP1.has(name) ? 1 : 2;
     const consec = getConsecutiveCount(name, assignments, field);
-    return { name, tier, consec };
+    const lastWeek = getLastAssignedWeek(name, assignments, field);
+
+    let sublabel;
+    if (tier === 2) {
+      sublabel = `2순위 · ${consec}회`;
+    } else if (tier === 1 && field === "assist") {
+      if (lastWeek === null) {
+        sublabel = "1순위 · 첫 배정";
+      } else {
+        const wks = Math.round(
+          (targetDate - new Date(lastWeek + "T00:00:00")) / (7 * 24 * 60 * 60 * 1000)
+        );
+        sublabel = `1순위 · ${wks}주 전`;
+      }
+    } else {
+      sublabel = tier === 1 ? "1순위" : "3순위";
+    }
+
+    return { name, tier, consec, lastWeek, idx, sublabel };
+  });
+}
+
+// 화면 표시용 정렬: 티어 오름차순 → 티어 내 가중치 정렬
+function sortInfosForDisplay(infos, field) {
+  return [...infos].sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (a.tier === 1 && field === "assist") {
+      // 마지막 배정이 오래된(null 포함) 순
+      return (a.lastWeek ?? "") < (b.lastWeek ?? "") ? -1
+           : (a.lastWeek ?? "") > (b.lastWeek ?? "") ? 1 : 0;
+    }
+    if (a.tier === 2) return a.consec - b.consec;
+    return a.idx - b.idx;
   });
 }
 
 function suggestTeachers(list, assignments, targetWeek, count, field) {
   const infos = getTeacherInfo(list, assignments, targetWeek, field);
+
+  const tier1 = infos.filter((t) => t.tier === 1);
+  if (field === "assist") {
+    tier1.sort((a, b) =>
+      (a.lastWeek ?? "") < (b.lastWeek ?? "") ? -1
+      : (a.lastWeek ?? "") > (b.lastWeek ?? "") ? 1 : 0
+    );
+  }
   const tier2 = infos.filter((t) => t.tier === 2).sort((a, b) => a.consec - b.consec);
-  return [
-    ...infos.filter((t) => t.tier === 1),
-    ...tier2,
-    ...infos.filter((t) => t.tier === 3),
-  ]
-    .slice(0, count)
-    .map((t) => t.name);
+  const tier3 = infos.filter((t) => t.tier === 3);
+
+  return [...tier1, ...tier2, ...tier3].slice(0, count).map((t) => t.name);
 }
 
 function assembleNoticeText(notice, assignments) {
@@ -523,11 +568,11 @@ function DraftCard({ week, headTeachers, assistTeachers, assignments, onApprove 
   const [selectedAssist, setSelectedAssist] = useState(draftInit.assist);
 
   const headInfos = useMemo(
-    () => getTeacherInfo(headTeachers, assignments, week, "head"),
+    () => sortInfosForDisplay(getTeacherInfo(headTeachers, assignments, week, "head"), "head"),
     [headTeachers, assignments, week]
   );
   const assistInfos = useMemo(
-    () => getTeacherInfo(assistTeachers, assignments, week, "assist"),
+    () => sortInfosForDisplay(getTeacherInfo(assistTeachers, assignments, week, "assist"), "assist"),
     [assistTeachers, assignments, week]
   );
 
@@ -602,7 +647,7 @@ function TeacherPicker({ title, infos, selected, onToggle, color }) {
     <div>
       <p className="text-xs font-medium text-slate-600 mb-2">{title}</p>
       <div className="flex flex-wrap gap-2">
-        {infos.map(({ name, tier, consec }) => {
+        {infos.map(({ name, tier, sublabel }) => {
           const isSelected = selected.includes(name);
           let cls;
           if (isSelected) {
@@ -615,10 +660,6 @@ function TeacherPicker({ title, infos, selected, onToggle, color }) {
             cls = "border-stone-300 text-slate-600 hover:bg-stone-50";
           }
 
-          const tierLabel =
-            tier === 1 ? "1순위" :
-            tier === 2 ? `2순위 · ${consec}회` :
-            "3순위";
           const labelCls = isSelected
             ? "text-white/70"
             : tier === 1
@@ -635,7 +676,7 @@ function TeacherPicker({ title, infos, selected, onToggle, color }) {
             >
               {name}
               <span className={`text-[10px] mt-0.5 leading-none ${labelCls}`}>
-                {tierLabel}
+                {sublabel}
               </span>
             </button>
           );
