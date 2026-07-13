@@ -265,6 +265,7 @@ const STUDENTS_SEED = [
 export default function App() {
   const [tab, setTab] = useState("assign");
   const [loaded, setLoaded] = useState(false);
+  const [dbStatus, setDbStatus] = useState("checking"); // "checking" | "connected" | "local"
 
   const [notices, setNotices] = useState([]);
   const [headTeachers, setHeadTeachers] = useState([]);
@@ -277,6 +278,18 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
+      // DB 연결 확인
+      if (supabaseReady) {
+        try {
+          const { error } = await supabase.from("app_data").select("key").limit(1);
+          setDbStatus(error ? "local" : "connected");
+        } catch {
+          setDbStatus("local");
+        }
+      } else {
+        setDbStatus("local");
+      }
+
       setNotices(await storage.get("ss_notices", []));
       setHeadTeachers(await storage.get("ss_head", HEAD_SEED));
       setAssistTeachers(await storage.get("ss_assist", ASSIST_SEED));
@@ -339,11 +352,30 @@ export default function App() {
     <div className="min-h-screen bg-stone-50 text-slate-800 font-sans">
       <div className="max-w-3xl mx-auto px-4 py-6">
         <header className="mb-6">
-          <div className="flex items-center gap-2 text-amber-700">
-            <Calendar size={18} />
-            <span className="text-xs font-medium tracking-wide uppercase">
-              Sunday School
-            </span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-amber-700">
+              <Calendar size={18} />
+              <span className="text-xs font-medium tracking-wide uppercase">
+                Sunday School
+              </span>
+            </div>
+            {dbStatus === "connected" && (
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                DB 연결됨
+              </span>
+            )}
+            {dbStatus === "local" && (
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                로컬 저장
+              </span>
+            )}
+            {dbStatus === "checking" && (
+              <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Loader2 size={11} className="animate-spin" /> 연결 확인 중
+              </span>
+            )}
           </div>
           <h1 className="text-2xl font-semibold mt-1 text-slate-900">
             주일학교 운영 보드
