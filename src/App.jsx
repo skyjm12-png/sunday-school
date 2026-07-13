@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useRef } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { useEffect } from "react";
 import { supabase, supabaseReady } from "./lib/supabase";
 import {
@@ -582,11 +582,7 @@ function AssignTab({
               onUpdate={handleUpdateNoClass}
             />
           ) : isApproved ? (
-            <ApprovedCard
-              week={assignWeek}
-              approved={weekData}
-              onRevoke={handleRevoke}
-            />
+              <ApprovedCard approved={weekData} onRevoke={handleRevoke} />
           ) : (
             <>
               <DraftCard
@@ -769,7 +765,7 @@ function TeacherPicker({ title, infos, selected, onToggle, color }) {
 }
 
 // ─── ApprovedCard ─────────────────────────────────────────────
-function ApprovedCard({ week, approved, onRevoke }) {
+function ApprovedCard({ approved, onRevoke }) {
   return (
     <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden">
       <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between">
@@ -1215,7 +1211,9 @@ function NoticeForm({ week, assignments, notices, existingNotice, defaultTime, o
       await navigator.clipboard.writeText(assembled);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {}
+    } catch (error) {
+      console.warn("클립보드 복사 실패", error);
+    }
   };
 
   return (
@@ -1362,7 +1360,9 @@ function NoticeHistory({ notices, assignments, onDelete }) {
       await navigator.clipboard.writeText(text);
       setCopiedId(n.id);
       setTimeout(() => setCopiedId(null), 2000);
-    } catch {}
+    } catch (error) {
+      console.warn("클립보드 복사 실패", error);
+    }
   };
 
   if (sorted.length === 0) return <Empty text="저장된 공지가 없습니다." />;
