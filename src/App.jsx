@@ -1,15 +1,21 @@
 import React, { useState, useCallback, useMemo, useRef } from "react";
 import { useEffect } from "react";
-import { supabase } from "./lib/supabase";
+import { supabase, supabaseReady } from "./lib/supabase";
 import {
   Bell, Users, ClipboardCheck, Plus, Trash2, Check, X, Calendar,
   Loader2, ChevronLeft, ChevronRight, Star, RefreshCw, History,
   LayoutGrid, List, Copy, Download, Upload,
 } from "lucide-react";
 
-// ─── Supabase 저장소 ──────────────────────────────────────────
+// ─── 저장소 (Supabase 우선, 없으면 localStorage 폴백) ────────
 const storage = {
   async get(key, fallback) {
+    if (!supabaseReady) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw !== null ? JSON.parse(raw) : fallback;
+      } catch { return fallback; }
+    }
     try {
       const { data } = await supabase
         .from("app_data")
@@ -20,6 +26,11 @@ const storage = {
     } catch { return fallback; }
   },
   async set(key, value) {
+    if (!supabaseReady) {
+      try { localStorage.setItem(key, JSON.stringify(value)); }
+      catch (e) { console.error("저장 실패", e); }
+      return;
+    }
     try {
       await supabase
         .from("app_data")
@@ -287,7 +298,7 @@ export default function App() {
 
   // 실시간 동기화 — 다른 기기의 변경사항을 즉시 반영
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !supabaseReady) return;
     const channel = supabase
       .channel("app_data_sync")
       .on(
