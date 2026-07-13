@@ -1,22 +1,30 @@
 import React, { useState, useCallback, useMemo, useRef } from "react";
 import { useEffect } from "react";
+import { supabase } from "./lib/supabase";
 import {
   Bell, Users, ClipboardCheck, Plus, Trash2, Check, X, Calendar,
   Loader2, ChevronLeft, ChevronRight, Star, RefreshCw, History,
   LayoutGrid, List, Copy, Download, Upload,
 } from "lucide-react";
 
-// ─── localStorage 저장소 ───────────────────────────────────────
+// ─── Supabase 저장소 ──────────────────────────────────────────
 const storage = {
   async get(key, fallback) {
     try {
-      const raw = localStorage.getItem(key);
-      return raw !== null ? JSON.parse(raw) : fallback;
+      const { data } = await supabase
+        .from("app_data")
+        .select("value")
+        .eq("key", key)
+        .maybeSingle();
+      return data?.value ?? fallback;
     } catch { return fallback; }
   },
   async set(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); }
-    catch (e) { console.error("저장 실패", e); }
+    try {
+      await supabase
+        .from("app_data")
+        .upsert({ key, value, updated_at: new Date().toISOString() });
+    } catch (e) { console.error("저장 실패", e); }
   },
 };
 
@@ -269,7 +277,38 @@ export default function App() {
     })();
   }, []);
 
-  const persist = useCallback((key, val) => storage.set(key, val), []);
+  // 자신이 저장한 키는 실시간 수신 시 무시 (자기 업데이트 루프 방지)
+  const selfUpdate = useRef(new Set());
+  const persist = useCallback((key, val) => {
+    selfUpdate.current.add(key);
+    storage.set(key, val);
+    setTimeout(() => selfUpdate.current.delete(key), 3000);
+  }, []);
+
+  // 실시간 동기화 — 다른 기기의 변경사항을 즉시 반영
+  useEffect(() => {
+    if (!loaded) return;
+    const channel = supabase
+      .channel("app_data_sync")
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "app_data" },
+        ({ new: row }) => {
+          if (selfUpdate.current.has(row.key)) return;
+          switch (row.key) {
+            case "ss_head":         setHeadTeachers(row.value);     break;
+            case "ss_assist":       setAssistTeachers(row.value);   break;
+            case "ss_assignments":  setAssignments(row.value);      break;
+            case "ss_notices":      setNotices(row.value);          break;
+            case "ss_students_v2":  setStudents(row.value);         break;
+            case "ss_attendance":   setAttendance(row.value);       break;
+            case "ss_notice_time":  setDefaultNoticeTime(row.value);break;
+          }
+        }
+      )
+      .subscribe();
+    return () => supabase.removeChannel(channel);
+  }, [loaded]);
 
   if (!loaded) {
     return (
