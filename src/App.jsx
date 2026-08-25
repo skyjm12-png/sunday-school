@@ -152,15 +152,15 @@ function getTeacherInfo(list, assignments, targetWeek, field) {
       sublabel = `2순위 · ${consec}회`;
     } else if (tier === 1 && field === "assist") {
       if (lastWeek === null) {
-        sublabel = "1순위 · 첫 배정";
+        sublabel = `1순위 · 첫 배정 · ${consec}회`;
       } else {
         const wks = Math.round(
           (targetDate - new Date(lastWeek + "T00:00:00")) / (7 * 24 * 60 * 60 * 1000)
         );
-        sublabel = `1순위 · ${wks}주 전`;
+        sublabel = `1순위 · ${wks}주 전 · ${consec}회`;
       }
     } else {
-      sublabel = tier === 1 ? "1순위" : "3순위";
+      sublabel = `${tier}순위 · ${consec}회`;
     }
 
     return { name, tier, consec, lastWeek, idx, sublabel };
